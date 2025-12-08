@@ -1,23 +1,40 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { quizQuestions } from '../data/quizQuestions'
+import { quizQuestions as defaultQuestions } from '../data/quizQuestions'
 import logoSvg from '../assets/logo.svg'
 import { useExamStore } from '../store/examStore'
 
 function Quiz() {
   const navigate = useNavigate()
+  const { currentExam } = useExamStore()
   const { addResult } = useExamStore()
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0)
   const [selectedAnswers, setSelectedAnswers] = useState({})
   const [score, setScore] = useState(null)
   const [showResults, setShowResults] = useState(false)
   const [isTransitioning, setIsTransitioning] = useState(false)
+  const [questions, setQuestions] = useState([])
   const QUIZ_DURATION_SECONDS = 300 // 5 minutes default
   const [timeLeft, setTimeLeft] = useState(QUIZ_DURATION_SECONDS)
   const [autoSubmitted, setAutoSubmitted] = useState(false)
 
-  const currentQuestion = quizQuestions[currentQuestionIndex]
-  const isLastQuestion = currentQuestionIndex === quizQuestions.length - 1
+  useEffect(() => {
+    // Prefer questions from store (API-fetched) if present
+    if (currentExam && Array.isArray(currentExam.questions) && currentExam.questions.length > 0) {
+      // Use as-is or randomized per config
+      const base = [...currentExam.questions]
+      const randomized = base.sort(() => Math.random() - 0.5)
+      setQuestions(randomized)
+    } else {
+      // Fallback to local data and randomize order
+      const shuffled = [...defaultQuestions].sort(() => Math.random() - 0.5)
+      setQuestions(shuffled)
+    }
+  }, [currentExam])
+
+  const hasQuestions = Array.isArray(questions) && questions.length > 0
+  const currentQuestion = hasQuestions ? questions[currentQuestionIndex] : null
+  const isLastQuestion = hasQuestions ? (currentQuestionIndex === questions.length - 1) : false
   const selectedAnswer = selectedAnswers[currentQuestionIndex]
   const canProceed = selectedAnswer !== undefined
   const minutes = Math.floor(timeLeft / 60)
@@ -63,16 +80,16 @@ function Quiz() {
   const handleSubmit = () => {
     // Calculate score
     let correctCount = 0
-    quizQuestions.forEach((question, index) => {
+    questions.forEach((question, index) => {
       if (selectedAnswers[index] === question.correctAnswer) {
         correctCount++
       }
     })
     
-    const finalScore = Math.round((correctCount / quizQuestions.length) * 100)
+    const finalScore = Math.round((correctCount / (questions.length || 1)) * 100)
     setScore({
       correct: correctCount,
-      total: quizQuestions.length,
+      total: questions.length || 0,
       percentage: finalScore,
     })
     setShowResults(true)
@@ -82,7 +99,7 @@ function Quiz() {
       id: `${Date.now()}`,
       examTitle: 'General Knowledge Quiz',
       score: finalScore,
-      totalQuestions: quizQuestions.length,
+      totalQuestions: questions.length || 0,
       correctAnswers: correctCount,
       completedAt: new Date().toISOString(),
       duration: Math.max(0, Math.round((QUIZ_DURATION_SECONDS - timeLeft) / 60)),
@@ -97,6 +114,18 @@ function Quiz() {
     setScore(null)
     setShowResults(false)
     setIsTransitioning(false)
+  }
+
+  // Loading / empty state
+  if (!showResults && !hasQuestions) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-center">
+          <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mb-3"></div>
+          <p className="text-gray-600">Preparing your quiz…</p>
+        </div>
+      </div>
+    )
   }
 
   // Results Screen
@@ -197,11 +226,11 @@ function Quiz() {
           <div className="w-full bg-gray-200 rounded-full h-3 mb-2">
             <div
               className="bg-blue-600 h-3 rounded-full transition-all duration-300"
-              style={{ width: `${((currentQuestionIndex + 1) / quizQuestions.length) * 100}%` }}
+              style={{ width: `${questions.length ? (((currentQuestionIndex + 1) / questions.length) * 100) : 0}%` }}
             ></div>
           </div>
           <p className="text-sm text-gray-600">
-            Question {currentQuestionIndex + 1} of {quizQuestions.length}
+            Question {currentQuestionIndex + 1} of {questions.length || 0}
           </p>
         </div>
 
@@ -209,7 +238,7 @@ function Quiz() {
         <div className="mb-6">
           <h3 className="text-sm font-semibold text-gray-700 mb-3">Questions</h3>
           <div className="grid grid-cols-5 gap-2">
-            {quizQuestions.map((q, index) => {
+            {questions.map((q, index) => {
               const isAnswered = selectedAnswers[index] !== undefined
               const isCurrent = index === currentQuestionIndex
               return (
@@ -238,7 +267,7 @@ function Quiz() {
           <div className="space-y-2 text-xs">
             <div className="flex justify-between">
               <span className="text-gray-600">Total:</span>
-              <span className="font-medium">{quizQuestions.length}</span>
+              <span className="font-medium">{questions.length || 0}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-600">Answered:</span>
@@ -246,7 +275,7 @@ function Quiz() {
             </div>
             <div className="flex justify-between">
               <span className="text-gray-600">Remaining:</span>
-              <span className="font-medium text-red-600">{quizQuestions.length - Object.keys(selectedAnswers).length}</span>
+              <span className="font-medium text-red-600">{(questions.length || 0) - Object.keys(selectedAnswers).length}</span>
             </div>
           </div>
         </div>
@@ -272,12 +301,12 @@ function Quiz() {
             {/* Question Text - Large */}
             <div className="mb-8">
               <p className="text-3xl font-normal text-gray-900 leading-relaxed mb-8">
-                {currentQuestion.question}
+                {currentQuestion?.question}
               </p>
 
               {/* Answer Options */}
               <div className="space-y-4">
-                {currentQuestion.options.map((option, index) => {
+                {currentQuestion?.options.map((option, index) => {
                   const isSelected = selectedAnswer === index
                   const optionLabels = ['A', 'B', 'C', 'D']
                   
@@ -371,23 +400,7 @@ function Quiz() {
             <p className="text-xs mt-2 text-rose-600">Time is almost up. Your quiz will auto-submit.</p>
           )}
         </div>
-        <div className="bg-white rounded-lg p-6 mb-6 border border-gray-200 text-center">
-          <h3 className="text-sm font-semibold text-gray-700 mb-4">Quiz Info</h3>
-          <div className="space-y-3 text-sm">
-            <div className="flex justify-between">
-              <span className="text-gray-600">Total Questions:</span>
-              <span className="font-medium">{quizQuestions.length}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-gray-600">Answered:</span>
-              <span className="font-medium text-green-600">{Object.keys(selectedAnswers).length}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-gray-600">Remaining:</span>
-              <span className="font-medium text-red-600">{quizQuestions.length - Object.keys(selectedAnswers).length}</span>
-            </div>
-          </div>
-        </div>
+        {/* Quiz Info section removed per request */}
 
         <div className="bg-blue-50 rounded-lg p-6 border border-blue-200">
           <h3 className="text-sm font-semibold text-blue-900 mb-2">Tips</h3>
